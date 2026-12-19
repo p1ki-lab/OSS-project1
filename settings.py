@@ -12,13 +12,13 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 ASSET_DIR = os.path.join(BASE_DIR, "assets")
 HIGHSCORE_FILE = os.path.join(BASE_DIR, "highscore.txt")
 
-# 스프라이트 시트에서 잘라 쓸 칸: (파일, (x, y, 가로, 세로), 확대 배율)
-PLAYER_FRAME = ("ship.png", (32, 0, 16, 24), 3)        # 48 x 72
+# 스프라이트 시트에서 잘라 쓸 칸
+PLAYER_FRAME = ("ship.png", (32, 0, 16, 24), 3)  # 48 x 72
 BULLET_FRAME = ("laser-bolts.png", (6, 18, 5, 12), 2)  # 10 x 24
 ENEMY_FRAMES = (
-    ("enemy-small.png", (0, 0, 16, 16), 3),            # 48 x 48
-    ("enemy-medium.png", (0, 0, 32, 16), 2),           # 64 x 32
-    ("enemy-big.png", (3, 2, 26, 30), 2),              # 52 x 60
+    ("enemy-small.png", (0, 0, 16, 16), 3),  # 48 x 48
+    ("enemy-medium.png", (0, 0, 32, 16), 2),  # 64 x 32
+    ("enemy-big.png", (3, 2, 26, 30), 2),  # 52 x 60
 )
 
 # 배경 (아래로 흐르는 속도, 픽셀/프레임)
@@ -42,6 +42,7 @@ ENEMY_SPAWN_MS = 700  # 몇 밀리초마다 적이 하나씩 나타나는가
 # 게임 규칙
 START_LIVES = 3
 SCORE_PER_ENEMY = 10
+INVINCIBLE_MS = 2000  # 충돌 후 2초간 무적 상태 유지
 
 # 색 (R, G, B) / 반투명 막 (R, G, B, 투명도)
 WHITE = (255, 255, 255)
