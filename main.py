@@ -41,10 +41,15 @@ class Game:
         self.background = Background()
 
         # 점수와 목숨 표시용 반투명 배경
-        self.hud_shade = pygame.Surface((WIDTH, 44), pygame.SRCALPHA)
+        self.hud_shade = pygame.Surface(
+            (WIDTH, 44), pygame.SRCALPHA
+        )
         self.hud_shade.fill(HUD_SHADE)
 
-        self.dark_shade = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        # 시작, 일시정지, 게임 오버 화면용 배경
+        self.dark_shade = pygame.Surface(
+            (WIDTH, HEIGHT), pygame.SRCALPHA
+        )
         self.dark_shade.fill(GAME_OVER_SHADE)
 
         self.high_score = load_high_score()
@@ -69,6 +74,48 @@ class Game:
 
         self.game_over = False
 
+        # 일시정지 상태 초기화
+        self.paused = False
+        self.pause_started_at = None
+
+        # 적 생성 가능 시점 초기화
+        self.next_spawn_time = 0
+
+    def toggle_pause(self):
+        """일시정지 및 재개 상태와 적 생성 타이머를 관리한다."""
+
+        now = pygame.time.get_ticks()
+
+        # 일시정지 상태 전환 및 무적 시간 보존
+        if not self.paused:
+            self.pause_started_at = now
+            self.paused = True
+        else:
+            # 정지 시작 시 무적 상태였다면 정지한 시간만큼 종료 시점 연장
+            if self.invincible_until > self.pause_started_at:
+                self.invincible_until += now - self.pause_started_at
+
+            self.pause_started_at = None
+            self.paused = False
+
+        # 기존 적 생성 타이머 중단
+        pygame.time.set_timer(SPAWN_ENEMY, 0)
+
+        # 대기 중인 적 생성 이벤트 제거
+        pygame.event.clear(SPAWN_ENEMY)
+
+        # 게임 재개 시 적 생성 타이머 다시 시작
+        if not self.paused:
+
+            # 재개 시점부터 일정 시간이 지난 후 적 생성 허용
+            self.next_spawn_time = (
+                now + ENEMY_SPAWN_MS
+            )
+
+            pygame.time.set_timer(
+                SPAWN_ENEMY, ENEMY_SPAWN_MS
+            )
+
     # ---------------- 입력 ----------------
     def handle_events(self):
         for event in pygame.event.get():
@@ -78,7 +125,14 @@ class Game:
             elif self.on_title:
                 self.handle_title_event(event)
 
-            elif event.type == SPAWN_ENEMY and not self.game_over:
+            # 일시정지 중 적 생성 방지
+            # 게임 재개 직후 이전 이벤트에 의한 적 생성 방지
+            elif (
+                event.type == SPAWN_ENEMY
+                and not self.game_over
+                and not self.paused
+                and pygame.time.get_ticks() >= self.next_spawn_time
+            ):
                 enemy = Enemy()
                 self.enemies.add(enemy)
                 self.all_sprites.add(enemy)
@@ -87,12 +141,28 @@ class Game:
                 if event.key == pygame.K_ESCAPE:
                     self.running = False
 
-                elif event.key == pygame.K_SPACE and not self.game_over:
+                # P 키로 일시정지 및 재개
+                elif (
+                    event.key == pygame.K_p
+                    and not self.game_over
+                ):
+                    self.toggle_pause()
+
+                # 일시정지 중 총알 발사 방지
+                elif (
+                    event.key == pygame.K_SPACE
+                    and not self.game_over
+                    and not self.paused
+                ):
                     bullet = self.player.shoot()
                     self.bullets.add(bullet)
                     self.all_sprites.add(bullet)
 
-                elif event.key == pygame.K_r and self.game_over:
+                # 게임 오버 상태에서 R 키로 재시작
+                elif (
+                    event.key == pygame.K_r
+                    and self.game_over
+                ):
                     self.reset()
 
     def handle_title_event(self, event):
@@ -107,11 +177,14 @@ class Game:
 
     # ---------------- 갱신 ----------------
     def update(self):
-        if self.game_over:
+
+        # 게임 오버 또는 일시정지 시 갱신 중단
+        if self.game_over or self.paused:
             return
 
         self.background.update()
 
+        # 시작 화면에서는 배경만 움직임
         if self.on_title:
             return
 
@@ -119,11 +192,13 @@ class Game:
         self.bullets.update()
         self.enemies.update()
 
+        # 총알과 적의 충돌 처리
         hits = pygame.sprite.groupcollide(
             self.bullets, self.enemies, True, True
         )
 
         hit_count = 0
+
         for enemies in hits.values():
             hit_count += len(enemies)
 
@@ -151,6 +226,7 @@ class Game:
                 enemy.kill()
                 self.lives -= 1
 
+        # 목숨이 모두 소진되면 게임 종료
         # 수정: 목숨이 음수가 되는 것을 방지
         if self.lives <= 0:
             self.lives = 0
@@ -159,6 +235,7 @@ class Game:
     def end_game(self):
         self.game_over = True
 
+        # 최고 점수 갱신 및 저장
         if self.score > self.high_score:
             self.high_score = self.score
             save_high_score(self.high_score)
@@ -167,18 +244,25 @@ class Game:
     def draw_text(self, text, font, color, **position):
         """글자를 화면에 그린다."""
         surface = font.render(text, True, color)
-        self.screen.blit(surface, surface.get_rect(**position))
+        self.screen.blit(
+            surface,
+            surface.get_rect(**position)
+        )
 
     def draw(self):
         self.background.draw(self.screen)
 
+        # 시작 화면 출력
         if self.on_title:
             self.draw_title()
             pygame.display.flip()
             return
 
-        # 추가: 현재 무적 상태 확인
-        now = pygame.time.get_ticks()
+        # 일시정지 중에는 무적 시간 표시와 깜빡임도 정지
+        now = (
+            self.pause_started_at if self.paused
+            else pygame.time.get_ticks()
+        )
         invincible = now < self.invincible_until
 
         # 수정: 무적 상태에서 플레이어 깜빡임 효과
@@ -224,10 +308,40 @@ class Game:
                 midtop=(WIDTH // 2, 50)
             )
 
+        # 게임 오버 또는 일시정지 화면은 한 번만 출력
         if self.game_over:
             self.draw_game_over()
+        elif self.paused:
+            self.draw_pause()
 
         pygame.display.flip()
+
+    def draw_pause(self):
+        """일시정지 안내 화면을 표시한다."""
+
+        # 기존 화면 위에 반투명 어두운 배경 표시
+        self.screen.blit(self.dark_shade, (0, 0))
+
+        self.draw_text(
+            "PAUSED",
+            self.big_font,
+            YELLOW,
+            center=(WIDTH // 2, HEIGHT // 2 - 30)
+        )
+
+        self.draw_text(
+            "Press P to resume",
+            self.font,
+            WHITE,
+            center=(WIDTH // 2, HEIGHT // 2 + 30)
+        )
+
+        self.draw_text(
+            "Press ESC to quit",
+            self.font,
+            WHITE,
+            center=(WIDTH // 2, HEIGHT // 2 + 65)
+        )
 
     def draw_title(self):
         """시작 화면."""
@@ -244,12 +358,16 @@ class Game:
 
         self.screen.blit(
             self.player.image,
-            self.player.image.get_rect(center=(cx, 270))
+            self.player.image.get_rect(
+                center=(cx, 270)
+            )
         )
 
+        # P 키를 포함한 게임 조작 방법 안내
         controls = (
             "LEFT / RIGHT : Move",
             "SPACE : Shoot",
+            "P : Pause / Resume",
             "R : Restart",
             "ESC : Quit"
         )
@@ -259,15 +377,16 @@ class Game:
                 line,
                 self.font,
                 WHITE,
-                center=(cx, 370 + i * 34)
+                center=(cx, 360 + i * 34)
             )
 
+        # 0.5초마다 게임 시작 안내 문구 깜빡임
         if pygame.time.get_ticks() // 500 % 2 == 0:
             self.draw_text(
                 "Press SPACE to start",
                 self.font,
                 YELLOW,
-                center=(cx, 540)
+                center=(cx, 550)
             )
 
     def draw_game_over(self):
